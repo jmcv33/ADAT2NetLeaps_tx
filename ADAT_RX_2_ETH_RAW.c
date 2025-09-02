@@ -17,27 +17,19 @@
 #define D1_ROUGE gpio_put_masked(0x00000C00, 0x00000400)
 #define D1_OFF gpio_put_masked(0x00000C00, 0x00000000)
 
-int i, j, k, i_dbg;
-uint8_t buffer_4_adat[1152]; // 16 trames ADAT
+int i;
+uint8_t buffer_4_adat[768]; // 2 * 16 trames ADAT
 volatile uint ind_lect_adat_4_buffer;
-uint8_t tmp;
 
 int dma_chan_4_i2s_1, dma_chan_4_i2s_2;
-volatile bool flag_it, flag_it_prec;
-uint sm_pio1_sm0;
+volatile bool flag_it;
 uint indice_tampon_tx;
-uint8_t tampon_tx[640], tampon_rx[640], tampon_dbg[32];
+uint8_t tampon_tx[512], tampon_rx[512];
 
 uint16_t PTR_S0_TX_WR;
 bool premier_remplissage_ok;
 bool reception_ok;
-uint8_t compteur_48_octets;
-bool chut_sur_adat;
 uint64_t t_debut_wd_lien_adat;
-
-uint8_t nivau_canal_1, nivau_canal_1_core_1;
-
-uint32_t uint32_t_dbg;
 
 uint8_t adresse_MAC[6] = {0x00, 0x00, 0x00, 0x06, 0x05, 0x94};
 
@@ -70,9 +62,6 @@ void dma_handler() {
 }
 
 int main() {
-
-
-    i_dbg = 0;
 
     stdio_init_all();
     const uint LED_PIN = PICO_DEFAULT_LED_PIN;
@@ -218,8 +207,6 @@ memset(buffer_4_adat, 0x00, sizeof (buffer_4_adat));
     spi_write_read_blocking(spi0, tampon_tx, tampon_rx, 22);       
     gpio_put(17, 1);
 
-    chut_sur_adat = false;
-
     // Cas du W5500_1
     // Configuration de la socket 0 - MAC RAW avec filtrage
     W5500_ecrt_Sn_MR(spi1, 22, 0, 0x84);
@@ -237,9 +224,6 @@ memset(buffer_4_adat, 0x00, sizeof (buffer_4_adat));
     W5500_ecrt_Sn_CR(spi0, 17, 0, 0x01);// Ouverture de la socket 0
 
     PTR_S0_TX_WR = 0x0000;
-    premier_remplissage_ok = false;
-    compteur_48_octets = 0;
-    flag_it_prec = flag_it;
 
     multicore_launch_core1(core1_entry);
 
@@ -268,7 +252,6 @@ gpio_set_function(22, GPIO_FUNC_SPI); // CS automatique sur spi1
             tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+1];
             tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+2];
             tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+3];
-            nivau_canal_1 = buffer_4_adat[ind_lect_adat_4_buffer+3];            
             // Canal 2
             tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+6];
             tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+7];
@@ -305,7 +288,6 @@ gpio_set_function(22, GPIO_FUNC_SPI); // CS automatique sur spi1
             tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+1];
             tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+2];
             tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+3];
-            nivau_canal_1 = buffer_4_adat[ind_lect_adat_4_buffer+3];
             // Canal 2
             tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+6];
             tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+7];
