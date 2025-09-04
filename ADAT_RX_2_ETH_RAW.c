@@ -8,10 +8,9 @@
 #include "hardware/spi.h"
 #include "hardware/pwm.h"
 #include "pico/multicore.h"
-#include "adat_rx_rp2040_pio0_sm0.pio.h"
-#include "adat_rx_rp2040_pio0_sm1.pio.h"
-
 #include "Routines_W5500.h"
+//#include "adat_rx_rp2040_pio0_sm0.pio.h"
+#include "adat_rx_rp2040_pio0_sm1.pio.h"
 
 #define D1_VERTE gpio_put_masked(0x00000C00, 0x00000800)
 #define D1_ROUGE gpio_put_masked(0x00000C00, 0x00000400)
@@ -33,6 +32,7 @@ uint64_t t_debut_wd_lien_adat;
 
 uint8_t adresse_MAC[6] = {0x00, 0x00, 0x00, 0x06, 0x05, 0x94};
 
+// core 1 - 
 void core1_entry()
 {
     while (1)
@@ -47,8 +47,10 @@ void core1_entry()
 void dma_handler() {
     if (!flag_it)
         {
+            // IT pour fin de transfert avec le DMA 1
             flag_it = true;
             dma_hw->ints0 = 1u << dma_chan_4_i2s_1;
+
             dma_channel_set_write_addr(dma_chan_4_i2s_1, &buffer_4_adat[0], false);
             ind_lect_adat_4_buffer = 384; //576 pour 24 trames ADAT, 384 pour 16 trames ADAT, 192 pour 8 trames ADAT
         }
@@ -87,7 +89,7 @@ int main() {
     channel_config_set_read_increment(&c1, false);
     channel_config_set_write_increment(&c1, true);
     channel_config_set_chain_to(&c1, dma_chan_4_i2s_2);
-    channel_config_set_dreq(&c1, DREQ_PIO0_RX1);
+    channel_config_set_dreq(&c1, DREQ_PIO0_RX0);
     dma_channel_set_irq0_enabled(dma_chan_4_i2s_1, true);
     irq_set_exclusive_handler(DMA_IRQ_0, dma_handler);
     irq_set_enabled(DMA_IRQ_0, true);
@@ -96,7 +98,7 @@ int main() {
         dma_chan_4_i2s_1,
         &c1,
         &buffer_4_adat[0], // A ecrire a la base du buffer,
-        &pio0_hw->rxf[1], // Write address (only need to set this once)
+        &pio0_hw->rxf[0], // Write address (only need to set this once)
         96, // 48 mots de 4 octets
         false             // Don't start yet
     );
@@ -107,7 +109,7 @@ int main() {
     channel_config_set_read_increment(&c2, false);
     channel_config_set_write_increment(&c2, true);
     channel_config_set_chain_to(&c2, dma_chan_4_i2s_1);
-    channel_config_set_dreq(&c2, DREQ_PIO0_RX1);
+    channel_config_set_dreq(&c2, DREQ_PIO0_RX0);
     dma_channel_set_irq0_enabled(dma_chan_4_i2s_2, true);
 
     dma_channel_configure(
@@ -115,16 +117,16 @@ int main() {
         &c2,
         //&buffer_4_adat[576],
         &buffer_4_adat[384], // A ecrire dans la seconde partie du buffer,
-        &pio0_hw->rxf[1], // Write address (only need to set this once)
+        &pio0_hw->rxf[0], // Write address (only need to set this once)
         96, // 48 mots de 4 octets.
         false             // Don't start yet
     );
 
     // PIO 0, machine 0 : : Convertisseur NRZI -> NRZ
-    uint offset_pio0_sm0 = pio_add_program(pio0, &adat_rx_rp2040_pio0_sm0_program);
-    uint sm_pio0_sm0 = pio_claim_unused_sm(pio0, true);
-    adat_rx_rp2040_pio0_sm0_program_init(pio0, sm_pio0_sm0, offset_pio0_sm0, 2);
-
+    //uint offset_pio0_sm0 = pio_add_program(pio0, &adat_rx_rp2040_pio0_sm0_program);
+    //uint sm_pio0_sm0 = pio_claim_unused_sm(pio0, true);
+    //adat_rx_rp2040_pio0_sm0_program_init(pio0, sm_pio0_sm0, offset_pio0_sm0, 2);
+    
     // PIO 0, machine 1 
     uint offset_pio0_sm1 = pio_add_program(pio0, &adat_rx_rp2040_pio0_sm1_program);
     uint sm_pio0_sm1 = pio_claim_unused_sm(pio0, true);
@@ -137,7 +139,7 @@ int main() {
     gpio_put(LED_PIN, 1);
     sleep_ms(400);
 
-memset(buffer_4_adat, 0x00, sizeof (buffer_4_adat));
+    memset(buffer_4_adat, 0x00, sizeof (buffer_4_adat));
 
     spi_init(spi1, 50000000);
     gpio_set_function(28, GPIO_FUNC_SPI); // MISO
@@ -197,7 +199,8 @@ memset(buffer_4_adat, 0x00, sizeof (buffer_4_adat));
     tampon_tx[18] = 192;
     tampon_tx[19] = 168;
     tampon_tx[20] = 1;
-    tampon_tx[21] = 218;   
+    tampon_tx[21] = 218;  
+    /* 
     gpio_put(22, 0);
     spi_write_read_blocking(spi1, tampon_tx, tampon_rx, 22);       
     gpio_put(22, 1);
@@ -206,6 +209,7 @@ memset(buffer_4_adat, 0x00, sizeof (buffer_4_adat));
     gpio_put(17, 0);
     spi_write_read_blocking(spi0, tampon_tx, tampon_rx, 22);       
     gpio_put(17, 1);
+    */
 
     // Cas du W5500_1
     // Configuration de la socket 0 - MAC RAW avec filtrage

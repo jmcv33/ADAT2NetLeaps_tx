@@ -22,23 +22,23 @@ static inline void adat_rx_rp2040_pio0_sm0_program_init(PIO pio, uint sm, uint o
     // parameter to this function.
     //sm_config_set_out_pins(&c, pin, 1);
     //sm_config_set_in_pins(&c, 0);
-    sm_config_set_set_pins(&c, pin, 1);
+//sm_config_set_set_pins(&c, pin, 1);
     //sm_config_set_jmp_pin(&c, pin);
     // Set the pin direction to output at the PIO
-    pio_sm_set_consecutive_pindirs(pio, sm, pin, 1, true);
-    pio_sm_set_consecutive_pindirs(pio, sm, 1, 1, false);
+//pio_sm_set_consecutive_pindirs(pio, sm, pin, 1, true);
+//pio_sm_set_consecutive_pindirs(pio, sm, 1, 1, false);
 
     // Set this pin's GPIO function (connect PIO to the pad)    
-    pio_gpio_init(pio, pin);
+//pio_gpio_init(pio, pin);
     //pio_gpio_init(pio, pin+1);
     
-    sm_config_set_out_shift	(&c, false, true, 32);
-    sm_config_set_fifo_join	(&c, PIO_FIFO_JOIN_TX);
+//sm_config_set_out_shift	(&c, false, true, 32);
+//sm_config_set_fifo_join	(&c, PIO_FIFO_JOIN_TX);
 
-    hw_set_bits(&pio->input_sync_bypass, 1u << 1);
+//hw_set_bits(&pio->input_sync_bypass, 1u << 1);
 
     // Load our configuration, and jump to the start of the program
-    pio_sm_init(pio, sm, offset, &c);
+//pio_sm_init(pio, sm, offset, &c);
     // Set the state machine running
     //pio_sm_set_enabled(pio, sm, true);
 }
