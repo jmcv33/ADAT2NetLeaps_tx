@@ -1,193 +1,84 @@
+; adat_rx_rp2040_pio0_sm1.pio
+; Raspberry PICO 2, RP2350
+; Auteur : jeanmarc.villers@wanadoo.fr
+; Machine PIO de decodage de trames ADAT
+; Licence Creative Commons CC BY-NC-SA
 .program adat_rx_rp2040_pio0_sm1
 
-.side_set 1 
+; ADAT en NRZ sur GPIO15
+; Remise A Zero des bascules D (74LVX74) par GPIO14
+; Temps de cycle de 6.67 ns
 
-; NRZ (mise a 1 par la machine 1) sur GP1 pour jmp
-; Remise a 0 par set.
-; Sortie de test sur GP2
+.side_set 1 ; Pour la RAZ des bascules D
     
-    pull side 1
-    out X 32 side 1
+    pull side 1 ; Retrait FIFO du "47" envoye par ADAT_RX_2_ETH_RAW.c
+                ; pour le comptage des quartets ADAT
+    out X 32 side 1 ; Sauvegarde du "47" dans OSR
     mov OSR X side 1   
 
 debut_machine:
-.wrap_target
-bit_adat_a_1:
-    ;wait 1 PIN 0 side 1; Attente '1' devant la sequence de synchro.
-    ;set PINS 0x1 side 0
-    ;set PINS 0x0 [4] side 0 ;[2]
-
-    // Version side_set
-    nop [1] side 0 ;3
-    nop [2] side 1 ;4
+.wrap_target  
+    nop [1] side 0 ; RAZ des bascules et donc du signal NRZ
+    nop [2] side 1
     
-    ;set PINS 0x0 side 0
-    set Y, 6 side 1 ;6
-cherche_sync: ; On cherche jusqu'a 8 bits a 0 consecutifs pour detecter la
-    ;nop[9] side 0
-    jmp PIN debut_machine [10] side 1 ; 10       
+    set Y, 6 side 1 ; Recherche de 7 bits a 0, soit de la synchronisation ADAT.
+cherche_sync:
+    jmp PIN debut_machine [10] side 1       
     jmp Y-- cherche_sync side 1
 
 user_bits:
-    ;wait 0 PIN 0 side 0    
-    wait 1 PIN 0 side 1 ; Attente '1' devant les user bits.
+    wait 1 PIN 0 side 1 ; Attente de '1' devant les user bits
 
-    ;set PINS 0x1 side 0 ; On passe les user bits.
-    ;set PINS 0x0 [15] side 0 ;15
-
-    ;nop [11] side 1
-    ;nop [11] side 1
-    ;nop [11] side 1
-    // Version side_set
-    nop [1] side 0 ;3
-    nop [2] side 1 ;4
+    nop [1] side 0
+    nop [2] side 1
     
-    mov X OSR side 1
+    mov X OSR side 1    ; X en compteur de quartets ADAT
    
-encore_5_bits:
-    wait 1 PIN 0 side 1
+encore_5_bits: ; bit a '1' suivi du quartet
+    wait 1 PIN 0 side 1 ; Attente du '1' devant chaque quartet
 
-    ;set PINS 0x1 side 0  
-    ;set PINS 0x0 [12] side 0 ;12
+    nop [1] side 0 ; RAZ du '1' et delai pour se positionner
+    nop [11] side 1 ; au milieu du permier bit du quartet pour echantillonnage.
 
-    // Version side_set
-    nop [1] side 0 ;3 ou 1 avec 11 en dessous
-    nop [11] side 1 ;9
-;A partir d'ici et jusqu'au jmp X-- encore_5_bits exclu: 51 cycles  
-;soit 340 ns à 150 MHz.
 
-    ;set Y, 2 [6] side 0 ; 6
-    ;nop [4] side 0 ; 5
 bit_suiv: 
-    in PINS 1 [1] side 0 ;2
-    nop [9] side 1 ;8
-    ;mov PINS PINS side 1
-    ;set PINS 0x1 side 0
-    ;set PINS 0x0 [9] side 0
-    ;jmp Y-- bit_suiv [9] side 0 ; 8
-
-;42# 
-    in PINS 1 [1] side 0 ;2
-    nop [9] side 1 ;8
-    ;mov PINS PINS side 1
-    ;set PINS 0x1 side 0
-    ;set PINS 0x0 [10] side 0 ; 9
-
-    in PINS 1 [1] side 0 ;2
-    nop [9] side 1 ;8
-    ;mov PINS PINS side 1
-    ;set PINS 0x1 side 0
-    ;set PINS 0x0 [8] side 0 ; 9
-
-    ;nop side 0 ; 7
-    in PINS 1 [1] side 0 ;2
-    nop [1] side 1 ; 4
-    ;mov PINS PINS side 1
-    ;set PINS 0x1 side 0
-    ;set PINS 0x0 [3] side 0 ;5-3
-    ;wait 0 PIN 0 side 0  
+    in PINS 1 [1] side 0 ; Echantillonnage du permier bit
+    nop [9] side 1       ; Delai de positionnement sur le second bit
     
-    ;nop [11] side 1
-    ;nop [11] side 1
-    ;nop [11] side 1
-    ;nop [10] side 1
-    ;nop side 1
-    ;set PINS 0x1 side 1
-    ;set PINS 0x0 side 0 [2]
-    ;mov PINS X side 0
-    nop [4] side 1 ;5 ; Utile pour le M-AUDIO 2626. Flou...
-    ;wait 0 PIN 0 side 1
+    in PINS 1 [1] side 0 ; Echantillonnage du second bit
+    nop [9] side 1
+
+    in PINS 1 [1] side 0 ; Echantillonnage du 3eme bit
+    nop [9] side 1
+    
+    in PINS 1 [1] side 0 ; Echantillonnage du 4eme bit
+    nop [6] side 1
+
     jmp X-- encore_5_bits side 1
 
-    ;nop [5] side 1
-    ;set PINS 0x1 side 1
-    ;set PINS 0x0 [5] side 1
-    ;jmp user_bits side 0
-    ;wait 0 PIN 0 side 1
-    ;wait 1 PIN 0 side 1
 .wrap
 
 % c-sdk {
-static inline void adat_rx_rp2040_pio0_sm1_program_init(PIO pio, uint sm, uint offset, uint pin_jmp, uint pin_set) {
+static inline void adat_rx_rp2040_pio0_sm1_program_init(PIO pio, uint sm, uint offset) {
     pio_sm_config c = adat_rx_rp2040_pio0_sm1_program_get_default_config(offset);
 
-    // Map the state machine's OUT pin group to one pin, namely the `pin`
-    // parameter to this function.
-    //sm_config_set_out_pins(&c, 19, 1); // dbg
-    sm_config_set_in_pins(&c, 15); // 9
-    //sm_config_set_set_pins(&c, pin_set, 1);
-    sm_config_set_jmp_pin(&c, 15/*pin_jmp*/); // 9
-    //sm_config_set_sideset_pins(&c, 20); // dbg
-    sm_config_set_sideset_pins(&c, 14); // 8
-    // Set the pin direction to output at the PIO
-    pio_sm_set_consecutive_pindirs(pio, sm, 14, 1, true); // pin_set
-    pio_sm_set_consecutive_pindirs(pio, sm, 15/*pin_jmp*/, 1, false); // 9
-
-    //pio_sm_set_consecutive_pindirs(pio, sm, 20, 1, true); 
-    //pio_sm_set_consecutive_pindirs(pio, sm, 19, 2, true);
-
-    // Set this pin's GPIO function (connect PIO to the pad)    
-    pio_gpio_init(pio, 14); // pin_set
-    //pio_gpio_init(pio, pin_set+1);
-    //pio_gpio_init(pio, pin_jmp);
-
-    pio_gpio_init(pio, 15); // 9
-
-    //pio_gpio_init(pio, 20); // dbg
-
-    //pio_gpio_init(pio, 19); // dbg
+    sm_config_set_in_pins(&c, 15);
+    sm_config_set_jmp_pin(&c, 15);
+    sm_config_set_sideset_pins(&c, 14);
     
-    sm_config_set_in_shift(&c, false, true, 32);
-    //sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
+    pio_sm_set_consecutive_pindirs(pio, sm, 14, 1, true);
+    pio_sm_set_consecutive_pindirs(pio, sm, 15, 1, false);
 
-    hw_set_bits(&pio->input_sync_bypass, 1u << 15); // 9
+    pio_gpio_init(pio, 14);
+    pio_gpio_init(pio, 15);
+
+    sm_config_set_in_shift(&c, false, true, 32);
+
+    // Afin d'effectuer la lecture du signal NRZ en un seul cycle. 
+    hw_set_bits(&pio->input_sync_bypass, 1u << 15);
 
     // Load our configuration, and jump to the start of the program
     pio_sm_init(pio, sm, offset, &c);
-    // Set the state machine running
-    //pio_sm_set_enabled(pio, sm, true);
-
-    /*
-       pull
-    out X 32
-    mov OSR X
-    set PINS 0x0   
-
-debut_machine:
-
-.wrap_target
-bit_adat_a_1:
-    wait 1 gpio 1 ; Attente '1' devant la sequence de synchro.
-    set PINS 0x0
-    set Y, 7
-cherche_sync: ; On cherche jusqu'a 8 bits a 0 consecutifs pour detecter la
-    wait 0 gpio 28 ; sequence de synchro.
-    wait 1 gpio 28
-    jmp PIN debut_machine        
-    jmp Y-- cherche_sync
-
-    wait 1 gpio 1 ; Attente '1' devant les user bits.
-    set PINS 0x2 [7] ; On passe les user bits.
-    nop [7]
-    nop [4]
-
-encore_5_bits:
-    wait 1 gpio 1
-    set PINS 0x0
-    set Y 3 [2]; 3
-bit_suivant: 
-    nop [5] ;7
-    in PINS 1 [1] side 1;1
-    set PINS 0x0    
-    jmp y-- bit_suivant side 0
-    jmp X-- encore_5_bits
-
-    mov X OSR
- 
-.wrap
-
-
-*/
 }
 %}
 

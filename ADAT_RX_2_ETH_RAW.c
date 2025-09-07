@@ -9,30 +9,46 @@
 #include "hardware/pwm.h"
 #include "pico/multicore.h"
 #include "Routines_W5500.h"
-//#include "adat_rx_rp2040_pio0_sm0.pio.h"
 #include "adat_rx_rp2040_pio0_sm1.pio.h"
 
+// MAC source
+#define MAC_src_pF 0x00
+#define MAC_src_2  0x00
+#define MAC_src_3  0x00
+#define MAC_src_4  0x06
+#define MAC_src_5  0x05
+#define MAC_src_pf 0x94
+
+// MAC destination. Tous les recepteurs ont cette MAC en MAC source.
+#define MAC_dest_pF 0x00
+#define MAC_dest_2  0x00
+#define MAC_dest_3  0x00
+#define MAC_dest_4  0x01
+#define MAC_dest_5  0x07
+#define MAC_dest_pf 0x15
+
+// Macros pour la LED d'etat du systeme
 #define D1_VERTE gpio_put_masked(0x00000C00, 0x00000800)
 #define D1_ROUGE gpio_put_masked(0x00000C00, 0x00000400)
 #define D1_OFF gpio_put_masked(0x00000C00, 0x00000000)
 
-int i;
-uint8_t buffer_4_adat[768]; // 2 * 16 trames ADAT
-volatile uint ind_lect_adat_4_buffer;
+uint32_t i;
+uint8_t buffer_4_adat[768]; // 2 * 16 trames ADAT de 24 octets (192 bits) chacune
+                            // Buffer rempli par les canaux DMA depuis la machine
+                            // PIO de reception ADAT. 
+volatile uint16_t ind_lect_adat_4_buffer;
 
-int dma_chan_4_i2s_1, dma_chan_4_i2s_2;
+uint32_t dma_chan_4_i2s_1, dma_chan_4_i2s_2;
 volatile bool flag_it;
-uint indice_tampon_tx;
-uint8_t tampon_tx[512], tampon_rx[512];
+uint16_t ind_buffer_tx_W5500;
+uint8_t buffer_tx_W5500[512], buffer_rx_W5500[512];
 
 uint16_t PTR_S0_TX_WR;
-bool premier_remplissage_ok;
-bool reception_ok;
 uint64_t t_debut_wd_lien_adat;
 
-uint8_t adresse_MAC[6] = {0x00, 0x00, 0x00, 0x06, 0x05, 0x94};
-
-// core 1 - 
+// Code pour le core 1.
+// Mise a rouge de la LED d'etat du systeme si pas de reception ADAT
+// depuis 1 ms.
 void core1_entry()
 {
     while (1)
@@ -42,20 +58,23 @@ void core1_entry()
       }
 } 
 
-// Version pour 8 trames ADAT. 24 x 8 = 192 octets
-// envoyes par un canal DMA.
+// Interruption declenchee a chaque fin de transfert d'un canal DMA.
 void dma_handler() {
     if (!flag_it)
         {
-            // IT pour fin de transfert avec le DMA 1
+            // IT pour fin de transfert avec le DMA 1 qui remplit la partie
+            // basse du buffer buffer_4_adat.
             flag_it = true;
+            // Reinitialisation de la source d'IT.
             dma_hw->ints0 = 1u << dma_chan_4_i2s_1;
-
+            // Reinitialisation du pointeur a la base de la partie basse du buffer
+            // pour le prochain transfert par DMA1.
             dma_channel_set_write_addr(dma_chan_4_i2s_1, &buffer_4_adat[0], false);
             ind_lect_adat_4_buffer = 384; //576 pour 24 trames ADAT, 384 pour 16 trames ADAT, 192 pour 8 trames ADAT
         }
     else
         {
+            // IT pour fin de transfert avec le DMA 2
             flag_it = false;
             dma_hw->ints0 = 1u << dma_chan_4_i2s_2;
             dma_channel_set_write_addr(dma_chan_4_i2s_2, &buffer_4_adat[384], false);
@@ -65,20 +84,20 @@ void dma_handler() {
 
 int main() {
 
-    stdio_init_all();
+    // LED integree au PICO 2 utilisee pour DEBUG 
     const uint LED_PIN = PICO_DEFAULT_LED_PIN;
     gpio_init(LED_PIN);
     gpio_set_dir(LED_PIN, GPIO_OUT);
 
-    // LED D1 Etats sys
+    // LED D1 Etats systeme
     gpio_init(10);
     gpio_set_dir(10, GPIO_OUT);
     gpio_init(11);
     gpio_set_dir(11, GPIO_OUT);
     D1_ROUGE;
 
-// Installation de deux canaux DMA chaines qui alimentent la sortie I2S
-    // via la machine 2 du PIO0.
+// Installation de deux canaux DMA chaines qui transportent a tour de role
+// les donnees ADAT en provenance de la machine PIO.
     flag_it = false;
     ind_lect_adat_4_buffer = 0;
     dma_chan_4_i2s_1 = dma_claim_unused_channel(true);
@@ -122,29 +141,25 @@ int main() {
         false             // Don't start yet
     );
 
-    // PIO 0, machine 0 : : Convertisseur NRZI -> NRZ
-    //uint offset_pio0_sm0 = pio_add_program(pio0, &adat_rx_rp2040_pio0_sm0_program);
-    //uint sm_pio0_sm0 = pio_claim_unused_sm(pio0, true);
-    //adat_rx_rp2040_pio0_sm0_program_init(pio0, sm_pio0_sm0, offset_pio0_sm0, 2);
-    
     // PIO 0, machine 1 
     uint offset_pio0_sm1 = pio_add_program(pio0, &adat_rx_rp2040_pio0_sm1_program);
     uint sm_pio0_sm1 = pio_claim_unused_sm(pio0, true);
-    adat_rx_rp2040_pio0_sm1_program_init(pio0, sm_pio0_sm1, offset_pio0_sm1, 2, 8);
+    adat_rx_rp2040_pio0_sm1_program_init(pio0, sm_pio0_sm1, offset_pio0_sm1);
 
     memset(buffer_4_adat, 0x00, sizeof (buffer_4_adat));
 
     pio_sm_set_enabled(pio0, sm_pio0_sm1, true);
     
     gpio_put(LED_PIN, 1);
-    sleep_ms(400);
+    sleep_ms(500);
 
-    memset(buffer_4_adat, 0x00, sizeof (buffer_4_adat));
+    //memset(buffer_4_adat, 0x00, sizeof (buffer_4_adat));
 
     spi_init(spi1, 50000000);
     gpio_set_function(28, GPIO_FUNC_SPI); // MISO
     gpio_set_function(26, GPIO_FUNC_SPI); // SCLK
     gpio_set_function(27, GPIO_FUNC_SPI); // MOSI
+    
 
     spi_init(spi0, 50000000);
     gpio_set_function(16, GPIO_FUNC_SPI); // MISO
@@ -177,40 +192,6 @@ int main() {
     gpio_put(20, 1);
     sleep_ms(100);
 
-    // Configuration generale du W5500
-    tampon_tx[0] = 0x00;
-    tampon_tx[1] = 0x00;
-    tampon_tx[2] = 0x04;
-    tampon_tx[3] = 0x00;
-    tampon_tx[4] = 192;
-    tampon_tx[5] = 168;
-    tampon_tx[6] = 1;
-    tampon_tx[7] = 1;
-    tampon_tx[8] = 255;
-    tampon_tx[9] = 255;
-    tampon_tx[10] = 255;
-    tampon_tx[11] = 0;
-    tampon_tx[12] = adresse_MAC[0];
-    tampon_tx[13] = adresse_MAC[1];
-    tampon_tx[14] = adresse_MAC[2];
-    tampon_tx[15] = adresse_MAC[3];
-    tampon_tx[16] = adresse_MAC[4];
-    tampon_tx[17] = adresse_MAC[5];
-    tampon_tx[18] = 192;
-    tampon_tx[19] = 168;
-    tampon_tx[20] = 1;
-    tampon_tx[21] = 218;  
-    /* 
-    gpio_put(22, 0);
-    spi_write_read_blocking(spi1, tampon_tx, tampon_rx, 22);       
-    gpio_put(22, 1);
-
-    // Configuration generale du W5500_2 
-    gpio_put(17, 0);
-    spi_write_read_blocking(spi0, tampon_tx, tampon_rx, 22);       
-    gpio_put(17, 1);
-    */
-
     // Cas du W5500_1
     // Configuration de la socket 0 - MAC RAW avec filtrage
     W5500_ecrt_Sn_MR(spi1, 22, 0, 0x84);
@@ -231,7 +212,7 @@ int main() {
 
     multicore_launch_core1(core1_entry);
 
-    indice_tampon_tx = 15;
+    ind_buffer_tx_W5500 = 15;
 
     dma_start_channel_mask(1u << dma_chan_4_i2s_1);
     
@@ -239,7 +220,6 @@ int main() {
         {              // le temps du demarrage du DMA.
             pio_sm_put_blocking(pio0, sm_pio0_sm1, 47);
         }
-gpio_set_function(22, GPIO_FUNC_SPI); // CS automatique sur spi1
 
     for(;;) // boucle principale
         {               
@@ -253,133 +233,139 @@ gpio_set_function(22, GPIO_FUNC_SPI); // CS automatique sur spi1
             
             // pf à pF
             // Canal 1
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+1];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+2];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+3];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+1];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+2];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+3];
             // Canal 2
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+6];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+7];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+6];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+7];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer];
             // Canal 3
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+11];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+4];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+5];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+11];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+4];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+5];
             // Canal 4
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+8];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+9];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+10];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+8];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+9];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+10];
             // Canal 5
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+13];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+14];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+15];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+13];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+14];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+15];
             // Canal 6
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+18];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+19];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+12];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+18];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+19];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+12];
             // Canal 7
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+23];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+16];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+17];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+23];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+16];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+17];
             // Canal 8
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+20];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+21];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+22];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+20];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+21];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+22];
 
             ind_lect_adat_4_buffer+=24;
        
             // pf à pF
             // Canal 1
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+1];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+2];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+3];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+1];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+2];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+3];
             // Canal 2
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+6];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+7];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+6];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+7];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer];
             // Canal 3
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+11];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+4];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+5];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+11];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+4];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+5];
             // Canal 4
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+8];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+9];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+10];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+8];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+9];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+10];
             // Canal 5
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+13];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+14];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+15];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+13];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+14];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+15];
             // Canal 6
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+18];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+19];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+12];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+18];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+19];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+12];
             // Canal 7
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+23];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+16];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+17];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+23];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+16];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+17];
             // Canal 8
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+20];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+21];
-            tampon_tx[indice_tampon_tx++] = buffer_4_adat[ind_lect_adat_4_buffer+22];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+20];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+21];
+            buffer_tx_W5500[ind_buffer_tx_W5500++] = buffer_4_adat[ind_lect_adat_4_buffer+22];
        
             ind_lect_adat_4_buffer+=24;
 
-            if (indice_tampon_tx == 399) //591 pour 24 trames ADAT, 399 pour 16 trames ADAT, 207 pour 8 trames ADAT
+            if (ind_buffer_tx_W5500 == 399) //591 pour 24 trames ADAT, 399 pour 16 trames ADAT, 207 pour 8 trames ADAT
                 {   
                     // MAC dest
-                    tampon_tx[3] = 0x00;
-                    tampon_tx[4] = 0x00;
-                    tampon_tx[5] = 0x00;
-                    tampon_tx[6] = 0x01;
-                    tampon_tx[7] = 0x07;
-                    tampon_tx[8] = 0x15;
+                    buffer_tx_W5500[3] = MAC_dest_pF;
+                    buffer_tx_W5500[4] = MAC_dest_2;
+                    buffer_tx_W5500[5] = MAC_dest_3;
+                    buffer_tx_W5500[6] = MAC_dest_4;
+                    buffer_tx_W5500[7] = MAC_dest_5;
+                    buffer_tx_W5500[8] = MAC_dest_pf;
                    
                     // MAC src
-                    tampon_tx[9] = 0x00;
-                    tampon_tx[10] = 0x00;
-                    tampon_tx[11] = 0x00;
-                    tampon_tx[12] = 0x06;
-                    tampon_tx[13] = 0x05;
-                    tampon_tx[14] = 0x94;       
+                    buffer_tx_W5500[9] = MAC_src_pF;
+                    buffer_tx_W5500[10] = MAC_src_2;
+                    buffer_tx_W5500[11] = MAC_src_3;
+                    buffer_tx_W5500[12] = MAC_src_4;
+                    buffer_tx_W5500[13] = MAC_src_5;
+                    buffer_tx_W5500[14] = MAC_src_pf;       
 
-                    tampon_tx[0] = PTR_S0_TX_WR>>8; // Ecriture d'un groupe de 12 octets audio sur la FIFO d'emission du W5500.
-                    tampon_tx[1] = PTR_S0_TX_WR;
-                    tampon_tx[2] = 0x14;
+                    buffer_tx_W5500[0] = PTR_S0_TX_WR>>8; // Ecriture d'un groupe de 12 octets audio sur la FIFO d'emission du W5500.
+                    buffer_tx_W5500[1] = PTR_S0_TX_WR;
+                    buffer_tx_W5500[2] = 0x14;
                     // 207 = 192 de data audio + 12 pour les @ MACs
                     // + 3 pour le protocole W5500.
-                    spi_write_read_blocking(spi1, tampon_tx, tampon_rx, 399); //591 pour 24 trames ADAT, 399 pour 16 trames ADAT, 207 pour 16 trames ADAT                
-                    //gpio_put(22, 1);
+                    gpio_put(22, 0);
+                    spi_write_read_blocking(spi1, buffer_tx_W5500, buffer_rx_W5500, 399); //591 pour 24 trames ADAT, 399 pour 16 trames ADAT, 207 pour 16 trames ADAT                
+                    gpio_put(22, 1);
 
                     // W5500_2
-                    gpio_put(17, 0);
+                    //gpio_put(17, 0);
                     // 207 = 192 de data audio + 12 pour les @ MACs
                     // + 3 pour le protocole W5500.
-                    spi_write_read_blocking(spi0, tampon_tx, tampon_rx, 399); //591 pour 24 trames ADAT, 399 pour 16 trames ADAT, 207 pour 16 trames ADAT        
+                    gpio_put(17, 0);
+                    spi_write_read_blocking(spi0, buffer_tx_W5500, buffer_rx_W5500, 399); //591 pour 24 trames ADAT, 399 pour 16 trames ADAT, 207 pour 16 trames ADAT        
                     gpio_put(17, 1);  
                     
                     // 204 octets recus: 192 octets Data audio + 12 octets @MACs
                     PTR_S0_TX_WR+=396; //588 pour 24 trames ADAT, 396 pour 16 trames ADAT, 204 pour 8 trames ADAT
-                    indice_tampon_tx = 15;
+                    ind_buffer_tx_W5500 = 15;
 
-                    tampon_tx[0] = 0x00; // Offset:Mise a jour de PTR_S0_TX_WR
-                    tampon_tx[1] = 0x24;
-                    tampon_tx[2] = 0x0C;
-                    tampon_tx[3] = PTR_S0_TX_WR>>8;
-                    tampon_tx[4] = PTR_S0_TX_WR;
-                    spi_write_read_blocking(spi1, tampon_tx, tampon_rx, 5);                    
+                    buffer_tx_W5500[0] = 0x00; // Offset:Mise a jour de PTR_S0_TX_WR
+                    buffer_tx_W5500[1] = 0x24;
+                    buffer_tx_W5500[2] = 0x0C;
+                    buffer_tx_W5500[3] = PTR_S0_TX_WR>>8;
+                    buffer_tx_W5500[4] = PTR_S0_TX_WR;
+                    gpio_put(22, 0);                    
+                    spi_write_read_blocking(spi1, buffer_tx_W5500, buffer_rx_W5500, 5); 
+                    gpio_put(22, 1);                   
                     
                     // W5500_2
                     gpio_put(17, 0);
-                    spi_write_read_blocking(spi0, tampon_tx, tampon_rx, 5);
+                    spi_write_read_blocking(spi0, buffer_tx_W5500, buffer_rx_W5500, 5);
                     gpio_put(17, 1);
 
-                    tampon_tx[0] = 0x00; // Offset: Validation de l'ecriture dans S0_CR
-                    tampon_tx[1] = 0x01;
-                    tampon_tx[2] = 0x0C;
-                    tampon_tx[3] = 0x20;
-                    spi_write_read_blocking(spi1, tampon_tx, tampon_rx, 4);
+                    buffer_tx_W5500[0] = 0x00; // Offset: Validation de l'ecriture dans S0_CR
+                    buffer_tx_W5500[1] = 0x01;
+                    buffer_tx_W5500[2] = 0x0C;
+                    buffer_tx_W5500[3] = 0x20;
+                    gpio_put(22, 0);
+                    spi_write_read_blocking(spi1, buffer_tx_W5500, buffer_rx_W5500, 4);
+                    gpio_put(22, 1);
 
                     gpio_put(17, 0);
-                    spi_write_read_blocking(spi0, tampon_tx, tampon_rx, 4);
+                    spi_write_read_blocking(spi0, buffer_tx_W5500, buffer_rx_W5500, 4);
                     gpio_put(17, 1);
                     }
         }
