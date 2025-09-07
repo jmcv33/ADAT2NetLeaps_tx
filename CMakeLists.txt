@@ -44,7 +44,7 @@ pico_set_program_version(ADAT_RX_2_ETH_RAW "0.1")
 pico_enable_stdio_uart(ADAT_RX_2_ETH_RAW 0)
 pico_enable_stdio_usb(ADAT_RX_2_ETH_RAW 0)
 
-pico_generate_pio_header(ADAT_RX_2_ETH_RAW ${CMAKE_CURRENT_LIST_DIR}/adat_rx_rp2040_pio0_sm1.pio)
+pico_generate_pio_header(ADAT_RX_2_ETH_RAW ${CMAKE_CURRENT_LIST_DIR}/adat_rx_rp2040_pio0_sm0.pio)
 
 # Add the standard library to the build
 target_link_libraries(ADAT_RX_2_ETH_RAW
