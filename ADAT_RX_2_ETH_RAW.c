@@ -38,7 +38,7 @@ uint8_t buffer_4_adat[768]; // 2 * 16 trames ADAT de 24 octets (192 bits) chacun
                             // PIO de reception ADAT. 
 volatile uint16_t ind_lect_adat_4_buffer;
 
-uint32_t dma_chan_4_i2s_1, dma_chan_4_i2s_2;
+uint32_t dma_chan_4_adat_1, dma_chan_4_adat_2;
 volatile bool flag_it;
 uint16_t ind_buffer_tx_W5500;
 uint8_t buffer_tx_W5500[512], buffer_rx_W5500[512];
@@ -66,10 +66,10 @@ void dma_handler() {
             // basse du buffer buffer_4_adat.
             flag_it = true;
             // Reinitialisation de la source d'IT.
-            dma_hw->ints0 = 1u << dma_chan_4_i2s_1;
+            dma_hw->ints0 = 1u << dma_chan_4_adat_1;
             // Reinitialisation du pointeur a la base de la partie basse du buffer
             // pour le prochain transfert par DMA1.
-            dma_channel_set_write_addr(dma_chan_4_i2s_1, &buffer_4_adat[0], false);            
+            dma_channel_set_write_addr(dma_chan_4_adat_1, &buffer_4_adat[0], false);            
             ind_lect_adat_4_buffer = 0; // indice a partir duquel le buffer sera lu
                                         // pour envoi sur Ethernet
         }
@@ -78,8 +78,8 @@ void dma_handler() {
             // IT pour fin de transfert avec le DMA 2
             // Memes commentaires que ci-dessus.
             flag_it = false;
-            dma_hw->ints0 = 1u << dma_chan_4_i2s_2;
-            dma_channel_set_write_addr(dma_chan_4_i2s_2, &buffer_4_adat[384], false);
+            dma_hw->ints0 = 1u << dma_chan_4_adat_2;
+            dma_channel_set_write_addr(dma_chan_4_adat_2, &buffer_4_adat[384], false);
             ind_lect_adat_4_buffer = 384; 
         }              
 }
@@ -102,21 +102,21 @@ int main() {
 // les donnees ADAT en provenance de la machine PIO.
     flag_it = false;
     ind_lect_adat_4_buffer = 0;
-    dma_chan_4_i2s_1 = dma_claim_unused_channel(true);
-    dma_chan_4_i2s_2 = dma_claim_unused_channel(true);    
+    dma_chan_4_adat_1 = dma_claim_unused_channel(true);
+    dma_chan_4_adat_2 = dma_claim_unused_channel(true);    
     // DMA 1, envoi de la parie basse du buffer.
-    dma_channel_config c1 = dma_channel_get_default_config(dma_chan_4_i2s_1);
+    dma_channel_config c1 = dma_channel_get_default_config(dma_chan_4_adat_1);
     channel_config_set_transfer_data_size(&c1, DMA_SIZE_32);
     channel_config_set_read_increment(&c1, false);
     channel_config_set_write_increment(&c1, true);
-    channel_config_set_chain_to(&c1, dma_chan_4_i2s_2);
+    channel_config_set_chain_to(&c1, dma_chan_4_adat_2);
     channel_config_set_dreq(&c1, DREQ_PIO0_RX0);
-    dma_channel_set_irq0_enabled(dma_chan_4_i2s_1, true);
+    dma_channel_set_irq0_enabled(dma_chan_4_adat_1, true);
     irq_set_exclusive_handler(DMA_IRQ_0, dma_handler);
     irq_set_enabled(DMA_IRQ_0, true);
 
     dma_channel_configure(
-        dma_chan_4_i2s_1,
+        dma_chan_4_adat_1,
         &c1,
         &buffer_4_adat[0], // A ecrire a la base du buffer,
         &pio0_hw->rxf[0],  // Reception sur la FIFO de la machine PIO
@@ -125,16 +125,16 @@ int main() {
     );
 
     // DMA 2, envoi de la parie haute du buffer.
-    dma_channel_config c2 = dma_channel_get_default_config(dma_chan_4_i2s_2);
+    dma_channel_config c2 = dma_channel_get_default_config(dma_chan_4_adat_2);
     channel_config_set_transfer_data_size(&c2, DMA_SIZE_32);
     channel_config_set_read_increment(&c2, false);
     channel_config_set_write_increment(&c2, true);
-    channel_config_set_chain_to(&c2, dma_chan_4_i2s_1);
+    channel_config_set_chain_to(&c2, dma_chan_4_adat_1);
     channel_config_set_dreq(&c2, DREQ_PIO0_RX0);
-    dma_channel_set_irq0_enabled(dma_chan_4_i2s_2, true);
+    dma_channel_set_irq0_enabled(dma_chan_4_adat_2, true);
 
     dma_channel_configure(
-        dma_chan_4_i2s_2,
+        dma_chan_4_adat_2,
         &c2,
         &buffer_4_adat[384], // A ecrire dans la seconde partie du buffer,
         &pio0_hw->rxf[0],
@@ -211,7 +211,7 @@ int main() {
     multicore_launch_core1(core1_entry);
 
     // Lancement des transferts DMA.
-    dma_start_channel_mask(1u << dma_chan_4_i2s_1);
+    dma_start_channel_mask(1u << dma_chan_4_adat_1);
     
     for(i=0; i<1; i++) // Deblocage de la machine PIO en lui envoyant
         {              // le nombre de quartet (-1) a recevoir au sein de
