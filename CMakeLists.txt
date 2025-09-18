@@ -28,26 +28,26 @@ set(PICO_BOARD pico2 CACHE STRING "Board type")
 # Pull in Raspberry Pi Pico SDK (must be before project)
 include(pico_sdk_import.cmake)
 
-project(ADAT_RX_2_ETH_RAW C CXX ASM)
+project(adat_rx_2_eth_raw C CXX ASM)
 
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
 # Add executable. Default name is the project name, version 0.1
 
-add_executable(ADAT_RX_2_ETH_RAW ADAT_RX_2_ETH_RAW.c Routines_W5500.c)
+add_executable(adat_rx_2_eth_raw adat_rx_2_eth_raw.c w5500.c)
 
-pico_set_program_name(ADAT_RX_2_ETH_RAW "ADAT_RX_2_ETH_RAW")
-pico_set_program_version(ADAT_RX_2_ETH_RAW "0.1")
+pico_set_program_name(adat_rx_2_eth_raw "adat_rx_2_eth_raw")
+pico_set_program_version(adat_rx_2_eth_raw "1.0")
 
 # Modify the below lines to enable/disable output over UART/USB
-pico_enable_stdio_uart(ADAT_RX_2_ETH_RAW 0)
-pico_enable_stdio_usb(ADAT_RX_2_ETH_RAW 0)
+pico_enable_stdio_uart(adat_rx_2_eth_raw 0)
+pico_enable_stdio_usb(adat_rx_2_eth_raw 0)
 
-pico_generate_pio_header(ADAT_RX_2_ETH_RAW ${CMAKE_CURRENT_LIST_DIR}/adat_rx_rp2040_pio0_sm0.pio)
+pico_generate_pio_header(adat_rx_2_eth_raw ${CMAKE_CURRENT_LIST_DIR}/adat_rx_pio0_sm0.pio)
 
 # Add the standard library to the build
-target_link_libraries(ADAT_RX_2_ETH_RAW
+target_link_libraries(adat_rx_2_eth_raw
         pico_stdlib
         hardware_pio
         hardware_dma
@@ -58,9 +58,9 @@ target_link_libraries(ADAT_RX_2_ETH_RAW
         )
 
 # Add the standard include files to the build
-target_include_directories(ADAT_RX_2_ETH_RAW PRIVATE
+target_include_directories(adat_rx_2_eth_raw PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}
 )
 
-pico_add_extra_outputs(ADAT_RX_2_ETH_RAW)
+pico_add_extra_outputs(adat_rx_2_eth_raw)
 

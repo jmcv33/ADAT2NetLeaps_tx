@@ -8,8 +8,8 @@
 #include "hardware/spi.h"
 #include "hardware/pwm.h"
 #include "pico/multicore.h"
-#include "Routines_W5500.h"
-#include "adat_rx_rp2040_pio0_sm0.pio.h"
+#include "w5500.h"
+#include "adat_rx_pio0_sm0.pio.h"
 
 // MAC source
 #define MAC_src_pF 0x00
@@ -143,9 +143,9 @@ int main() {
     );
 
     // PIO 0, machine 0 
-    uint offset_pio0_sm0 = pio_add_program(pio0, &adat_rx_rp2040_pio0_sm1_program);
+    uint offset_pio0_sm0 = pio_add_program(pio0, &adat_rx_pio0_sm0_program);
     uint sm_pio0_sm0 = pio_claim_unused_sm(pio0, true);
-    adat_rx_rp2040_pio0_sm1_program_init(pio0, sm_pio0_sm0, offset_pio0_sm0);
+    adat_rx_pio0_sm0_program_init(pio0, sm_pio0_sm0, offset_pio0_sm0);
 
     memset(buffer_4_adat, 0x00, sizeof (buffer_4_adat));
 

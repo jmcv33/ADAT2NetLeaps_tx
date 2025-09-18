@@ -1,9 +1,9 @@
-; adat_rx_rp2040_pio0_sm1.pio
+; adat_rx_pio0_sm0.pio
 ; Raspberry PICO 2, RP2350
 ; Auteur : jeanmarc.villers@wanadoo.fr
 ; Machine PIO de decodage de trames ADAT
 ; Licence Creative Commons CC BY-NC-SA
-.program adat_rx_rp2040_pio0_sm1
+.program adat_rx_pio0_sm0
 
 ; ADAT en NRZ sur GPIO15
 ; Remise A Zero des bascules D (74LVX74) par GPIO14
@@ -59,8 +59,8 @@ bit_suiv:
 .wrap
 
 % c-sdk {
-static inline void adat_rx_rp2040_pio0_sm1_program_init(PIO pio, uint sm, uint offset) {
-    pio_sm_config c = adat_rx_rp2040_pio0_sm1_program_get_default_config(offset);
+static inline void adat_rx_pio0_sm0_program_init(PIO pio, uint sm, uint offset) {
+    pio_sm_config c = adat_rx_pio0_sm0_program_get_default_config(offset);
 
     sm_config_set_in_pins(&c, 15);
     sm_config_set_jmp_pin(&c, 15);

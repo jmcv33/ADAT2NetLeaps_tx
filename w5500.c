@@ -1,11 +1,11 @@
-// Routines_W5500.c
+// w5500.c
 // Raspberry PICO 2, RP2350
 // Auteur : jeanmarc.villers@wanadoo.fr
 // Licence Creative Commons CC BY-NC-SA
 #include "pico/stdlib.h"
 #include "hardware/spi.h"
 #include "hardware/spi.h"
-#include "Routines_W5500.h"
+#include "w5500.h"
 
 extern uint8_t buffer_tx_W5500[], buffer_rx_W5500[];
 
